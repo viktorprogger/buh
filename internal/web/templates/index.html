@@ -2,6 +2,8 @@
 
 {{define "title"}}{{T "entrepreneur_list.title"}} — {{T "app.title"}}{{end}}
 
+{{define "head_extra"}}<script src="/static/accountant-list.js" defer></script>{{end}}
+
 {{define "content"}}
 <div class="mb-6">
   <h1 class="text-2xl font-bold text-gray-900">{{T "entrepreneur_list.title"}}</h1>
@@ -20,7 +22,7 @@
 <div class="bg-white border border-gray-200 rounded-lg p-6 shadow-xs">
   <h2 class="text-lg font-semibold text-gray-900 mb-1">{{T "entrepreneur_list.upload_title"}}</h2>
   <p class="text-sm text-gray-500 mb-4">{{T "entrepreneur_list.upload_desc"}}</p>
-  <form method="POST" action="/a/process" enctype="multipart/form-data" class="flex gap-3 items-center flex-wrap">
+  <form id="accountant-upload" method="POST" action="/a/process" enctype="multipart/form-data" class="flex gap-3 items-center flex-wrap">
     <input type="file" id="pdfs" name="pdfs" accept=".pdf" multiple
            class="text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-gray-300 file:text-sm file:bg-white file:text-gray-700 hover:file:bg-gray-50">
     <button id="btn-process-upload" type="submit"
@@ -29,16 +31,50 @@
     </button>
   </form>
 </div>
+<div id="bulk-download-modal" hidden role="dialog" aria-modal="true" aria-labelledby="bulk-download-title" class="fixed inset-0 z-50 overflow-y-auto bg-black/40 p-4">
+  <div class="mx-auto mt-12 max-w-2xl rounded-lg bg-white p-6 shadow-lg">
+    <h2 id="bulk-download-title" class="text-lg font-semibold">{{T "entrepreneur_list.download_title"}}</h2>
+    <div data-bulk-summary role="status" aria-live="polite" class="mt-2 text-sm text-gray-600"></div>
+    <div data-bulk-rows class="mt-4 divide-y divide-gray-100"
+         data-processing="{{T "entrepreneur_list.download_processing"}}"
+         data-success="{{T "entrepreneur_list.download_success"}}"
+         data-missing="{{T "entrepreneur_list.download_missing"}}"
+         data-error="{{T "entrepreneur_list.download_error"}}"
+         data-file-count-one="{{T "entrepreneur_list.file_count_one"}}"
+         data-file-count-few="{{T "entrepreneur_list.file_count_few"}}"
+         data-file-count-other="{{T "entrepreneur_list.file_count_other"}}"
+         data-file-count-many="{{T "entrepreneur_list.file_count_many"}}"
+         data-file-count-aria="{{T "entrepreneur_list.file_count_aria"}}"
+         data-file-count-unavailable="{{T "entrepreneur_list.file_count_unavailable"}}"
+         data-summary-success="{{T "entrepreneur_list.summary_success"}}"
+         data-summary-missing="{{T "entrepreneur_list.summary_missing"}}"
+         data-summary-error="{{T "entrepreneur_list.summary_error"}}"
+         data-summary-partial="{{T "entrepreneur_list.summary_partial"}}"
+         data-summary-all-success="{{T "entrepreneur_list.summary_all_success"}}"
+         data-summary-all-error="{{T "entrepreneur_list.summary_all_error"}}"
+         data-summary-all-missing="{{T "entrepreneur_list.summary_all_missing"}}"></div>
+    <p data-bulk-guidance hidden class="mt-4 text-sm text-gray-600">{{T "entrepreneur_list.missing_guidance"}} <a href="/a/#accountant-upload" class="text-primary underline">{{T "entrepreneur_list.upload_guidance"}}</a> {{T "entrepreneur_list.retry_guidance"}}</p>
+    <button type="button" data-bulk-close class="mt-5 rounded border border-gray-300 px-3 py-2 text-sm">{{T "entrepreneur_list.close"}}</button>
+  </div>
+</div>
 {{end}}
 
 {{define "index-list"}}
-<div id="index-list" class="mb-6">
+<div id="index-list" class="mb-6" data-upload-anchor="#accountant-upload">
+<div class="flex flex-wrap items-center justify-between gap-3 mb-3" data-bulk-controls>
+  <span class="text-sm text-gray-600"><span data-selected-count>0</span> {{T "entrepreneur_list.selected"}}</span>
+  <div class="flex gap-2">
+    <button id="btn-download-current" type="button" data-download-type="current" title="{{T "entrepreneur_list.download_current_hint"}}" disabled class="rounded bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed">{{T "entrepreneur_list.download_current"}}</button>
+    <button id="btn-download-advance" type="button" data-download-type="advance" title="{{T "entrepreneur_list.download_advance_hint"}}" disabled class="rounded bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed">{{T "entrepreneur_list.download_advance"}}</button>
+  </div>
+</div>
 {{if .Rows}}
 <div class="bg-white border border-gray-200 rounded-lg shadow-xs overflow-hidden">
   <table class="w-full text-sm">
     <thead>
       <tr class="bg-gray-50 border-b border-gray-200">
         <th class="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">
+          <input type="checkbox" aria-label="{{T "entrepreneur_list.select_all"}}" class="accent-primary">
           <a href="{{.List.SortLink "name"}}"
              hx-get="{{.List.SortLink "name"}}"
              hx-target="#index-list" hx-swap="outerHTML" hx-push-url="true"
@@ -74,8 +110,11 @@
     </thead>
     <tbody class="divide-y divide-gray-100">
       {{range .Rows}}
-      <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location.href='/a/entrepreneurs/{{.E.ID}}'">
-        <td class="px-4 py-3 font-medium text-gray-900">{{if .E.Title}}{{.E.Title}}{{else}}{{.E.Name}}{{end}}</td>
+      <tr class="hover:bg-gray-50 cursor-pointer" data-entrepreneur-id="{{.E.ID}}" data-entrepreneur-name="{{if .E.Title}}{{.E.Title}}{{else}}{{.E.Name}}{{end}}" onclick="window.location.href='/a/entrepreneurs/{{.E.ID}}'">
+        <td class="px-4 py-3 font-medium text-gray-900">
+          <input type="checkbox" class="mr-2 accent-primary" data-entrepreneur-select value="{{.E.ID}}" aria-label="{{T "entrepreneur_list.select"}} {{if .E.Title}}{{.E.Title}}{{else}}{{.E.Name}}{{end}}" onclick="event.stopPropagation()">
+          <a href="/a/entrepreneurs/{{.E.ID}}" onclick="event.stopPropagation()">{{if .E.Title}}{{.E.Title}}{{else}}{{.E.Name}}{{end}}</a>
+        </td>
         <td class="px-4 py-3 font-mono text-gray-600 text-xs">{{.E.PIB}}</td>
         <td class="px-4 py-3 text-right text-gray-700 tabular-nums">
           {{.PausalTotal}} RSD

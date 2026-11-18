@@ -79,19 +79,27 @@ func (imp *Importer) ProcessFiles(ctx context.Context, accountantID uuid.UUID, f
 	return res
 }
 
-var rePurposeYear = regexp.MustCompile(`\b(20\d{2})\b`)
+var rePurposeYear = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])(za|за)[[:space:]]+(20[0-9]{2})\.`)
 
-// extractPurposeYear returns the 4-digit year embedded in a payment purpose string, or 0 if not found.
+// extractPurposeYear returns the only year written as "za/за 20xx." in a
+// payment purpose string, or 0 when the purpose is not unambiguous.
 func extractPurposeYear(purpose string) int {
-	m := rePurposeYear.FindStringSubmatch(purpose)
-	if m == nil {
+	matches := rePurposeYear.FindAllStringSubmatch(purpose, -1)
+	if len(matches) != 1 {
 		return 0
 	}
 	y := 0
-	for _, ch := range m[1] {
+	for _, ch := range matches[0][3] {
 		y = y*10 + int(ch-'0')
 	}
 	return y
+}
+
+func resolveSlipYear(decisionYear, purposeYear int, advance bool) int {
+	if advance {
+		return purposeYear
+	}
+	return decisionYear
 }
 
 func (imp *Importer) processFile(ctx context.Context, accountantID uuid.UUID, fh *multipart.FileHeader) ([]SlipResult, EntrepreneurResult, error) {
@@ -169,7 +177,8 @@ func (imp *Importer) ProcessFileData(ctx context.Context, accountantID uuid.UUID
 	// Determine decision year (minYear) and which payments are advance.
 	// When a PDF contains 2 distinct purpose-years, the older year is the decision year;
 	// slips for the newer year are advance payments for the next period.
-	// All slips from the same PDF are stored under the decision year.
+	// Regular slips use the decision year; recognized advance rows use the newer payment-purpose year.
+	// Payments without a recognized purpose year are not classified as advances.
 	minYear, maxYear := 0, 0
 	for _, p := range payments {
 		if p.purposeYear == 0 {
@@ -188,19 +197,20 @@ func (imp *Importer) ProcessFileData(ctx context.Context, accountantID uuid.UUID
 	var slipResults []SlipResult
 	for _, pp := range payments {
 		advance := multipleYears && pp.purposeYear == maxYear
+		year := resolveSlipYear(decisionYear, pp.purposeYear, advance)
 		currency, amount := splitAmount(pp.pay.I)
 		rec := sliprecord.SlipRecord{
 			ManagedEntrepreneurID: e.ID,
-			PaymentCode:    pp.pay.SF,
-			Amount:         amount,
-			Currency:       currency,
-			Purpose:        pp.pay.S,
-			PayeeAccount:   pp.pay.R,
-			Reference:      pp.pay.RO,
-			Payee:          pp.pay.N,
-			Payer:          pp.pay.P,
-			Year:           decisionYear,
-			Advance:        advance,
+			PaymentCode:           pp.pay.SF,
+			Amount:                amount,
+			Currency:              currency,
+			Purpose:               pp.pay.S,
+			PayeeAccount:          pp.pay.R,
+			Reference:             pp.pay.RO,
+			Payee:                 pp.pay.N,
+			Payer:                 pp.pay.P,
+			Year:                  year,
+			Advance:               advance,
 		}
 
 		oldSlip, saved, upsertStatus, err := imp.slips.FindOrUpdateByPurpose(ctx, rec)
@@ -297,6 +307,7 @@ func (imp *Importer) ProcessFileDataForEntrepreneurUser(ctx context.Context, ent
 	var slipResults []SlipResult
 	for _, pp := range payments {
 		advance := multipleYears && pp.purposeYear == maxYear
+		year := resolveSlipYear(decisionYear, pp.purposeYear, advance)
 		currency, amount := splitAmount(pp.pay.I)
 		eid := entrepreneurUserID
 		rec := sliprecord.SlipRecord{
@@ -309,7 +320,7 @@ func (imp *Importer) ProcessFileDataForEntrepreneurUser(ctx context.Context, ent
 			Reference:          pp.pay.RO,
 			Payee:              pp.pay.N,
 			Payer:              pp.pay.P,
-			Year:               decisionYear,
+			Year:               year,
 			Advance:            advance,
 		}
 		oldSlip, saved, upsertStatus, upsertErr := imp.slips.FindOrUpdateByPurpose(ctx, rec)

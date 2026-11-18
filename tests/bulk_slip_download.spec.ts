@@ -97,6 +97,300 @@ test.describe('entrepreneur bulk slip ZIP download', () => {
   });
 });
 
+function accountantList(page: Page) {
+  return page.locator('#index-list');
+}
+
+function currentDownloadAction(page: Page) {
+  return page.locator('#btn-download-current, [data-download-type="current"]');
+}
+
+function advanceDownloadAction(page: Page) {
+  return page.locator('#btn-download-advance, [data-download-type="advance"]');
+}
+
+function accountantRowsForNames(page: Page, names: string[]) {
+  return names.map(name => accountantList(page).locator(`tbody tr[data-entrepreneur-name="${name}"]`));
+}
+
+async function createAccountantListRows(page: Page, count: number): Promise<string[]> {
+  await login(page);
+  const names: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const name = `Предузетник bulk ${Date.now()} ${i}`;
+    names.push(name);
+    await createEntrepreneur(page, name);
+  }
+  await page.goto('/a/?sort=name&dir=desc');
+  return names;
+}
+
+async function fulfillGroupedDownload(route: import('@playwright/test').Route, status: 'success' | 'missing' | 'error') {
+  if (status === 'success') {
+    await route.fulfill({
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="uplatnice-test.zip"',
+        'X-Slip-Count': '1',
+      },
+      body: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x74, 0x65, 0x73, 0x74]),
+    });
+    return;
+  }
+  await route.fulfill({
+    status: status === 'missing' ? 404 : 500,
+    contentType: 'application/json',
+    body: JSON.stringify({ code: status }),
+  });
+}
+
+test.describe('accountant entrepreneurs-list grouped slip download UI', () => {
+  test('selects visible rows, supports select-all, and rejects grouped actions at zero selection', async ({ page }) => {
+    const names = await createAccountantListRows(page, 2);
+    const list = accountantList(page);
+    const rows = list.locator('tbody tr');
+    const selectAll = list.locator('thead input[type="checkbox"]');
+    const current = currentDownloadAction(page);
+    const advance = advanceDownloadAction(page);
+
+    await expect(selectAll).toBeVisible();
+    await expect(current).toBeDisabled();
+    await expect(advance).toBeDisabled();
+    await expect(rows.locator('input[type="checkbox"]:checked')).toHaveCount(0);
+
+    await selectAll.check();
+    await expect(rows.locator('input[type="checkbox"]:checked')).toHaveCount(await rows.count());
+    await expect(current).toBeEnabled();
+    await expect(advance).toBeEnabled();
+    await selectAll.uncheck();
+    await expect(current).toBeDisabled();
+    await expect(advance).toBeDisabled();
+
+    // The list renders Serbian Cyrillic entrepreneur names and the paушал name is a card link.
+    for (const row of accountantRowsForNames(page, names)) {
+      await expect(row).toBeVisible();
+      await expect(row.locator('a[href^="/a/entrepreneurs/"]')).toBeVisible();
+    }
+  });
+
+  test('starts one independent request per selected row in parallel', async ({ page }) => {
+    const names = await createAccountantListRows(page, 2);
+    const requests: string[] = [];
+    const releases: Array<() => Promise<void>> = [];
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      requests.push(new URL(route.request().url()).searchParams.get('type') ?? '');
+      await new Promise<void>(resolve => releases.push(async () => {
+        await fulfillGroupedDownload(route, 'success');
+        resolve();
+      }));
+    });
+
+    const rows = accountantRowsForNames(page, names);
+    for (const row of rows) await row.locator('input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests).toEqual(['current', 'current']);
+    expect(releases).toHaveLength(2);
+    const modal = page.locator('#bulk-download-modal');
+    const modalRows = modal.locator('.bulk-download-row');
+    await expect(modalRows).toHaveCount(2);
+    for (const row of [modalRows.nth(0), modalRows.nth(1)]) {
+      await expect(row.locator('[data-status-marker]')).toBeVisible();
+      await expect(row.locator('[data-status-marker]')).toHaveText('…');
+    }
+    const downloads: import('@playwright/test').Download[] = [];
+    const onDownload = (download: import('@playwright/test').Download) => downloads.push(download);
+    page.on('download', onDownload);
+    try {
+      await Promise.all(releases.map(release => release()));
+      await expect.poll(() => downloads.length).toBe(2);
+      expect(new Set(downloads).size).toBe(2);
+    } finally {
+      page.off('download', onDownload);
+    }
+
+    await expect(modalRows).toHaveCount(2);
+    await expect(modal).toContainText(names[0]);
+    await expect(modal).toContainText(names[1]);
+    for (const row of [modalRows.nth(0), modalRows.nth(1)]) {
+      await expect(row).toHaveAttribute('data-state', 'success');
+      await expect(row.locator('[data-status-marker]')).toBeVisible();
+      await expect(row.locator('[data-status-marker]')).toHaveText('✓');
+      await expect(row.locator('[data-count]')).toHaveText(/1/);
+    }
+  });
+
+  test('keeps success, missing, and generic failure results independent', async ({ page }) => {
+    const names = await createAccountantListRows(page, 3);
+    let index = 0;
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      const result = (['success', 'missing', 'error'] as const)[index++];
+      await fulfillGroupedDownload(route, result);
+    });
+    for (const row of accountantRowsForNames(page, names)) await row.locator('input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+
+    const modal = page.locator('#bulk-download-modal');
+    const modalRows = modal.locator('.bulk-download-row');
+    await expect(modalRows).toHaveCount(3);
+    await expect(modalRows.nth(0)).toHaveAttribute('data-state', 'success');
+    await expect(modalRows.nth(0).locator('[data-status-marker]')).toBeVisible();
+    await expect(modalRows.nth(0).locator('[data-status-marker]')).toHaveText('✓');
+    await expect(modalRows.nth(1)).toHaveAttribute('data-state', 'missing');
+    await expect(modalRows.nth(1).locator('[data-status-marker]')).toBeVisible();
+    await expect(modalRows.nth(1).locator('[data-status-marker]')).toHaveText('✕');
+    await expect(modalRows.nth(2)).toHaveAttribute('data-state', 'error');
+    await expect(modalRows.nth(2).locator('[data-status-marker]')).toBeVisible();
+    await expect(modalRows.nth(2).locator('[data-status-marker]')).toHaveText('✕');
+    await expect(modal).toContainText(/1.*(преузето|downloaded)/i);
+    await expect(modal).toContainText(/0.*(недостаје|missing)/i);
+    await expect(modal).toContainText(/(недоступно|unavailable|грешка|error)/i);
+    await expect(modal).toContainText(/делимично|partial/i);
+  });
+
+  test('shows all-missing summary and links upload guidance to accountant flow', async ({ page }) => {
+    const names = await createAccountantListRows(page, 2);
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      await fulfillGroupedDownload(route, 'missing');
+    });
+    for (const row of accountantRowsForNames(page, names)) await row.locator('input[type="checkbox"]').check();
+    await advanceDownloadAction(page).click();
+
+    const modal = page.locator('#bulk-download-modal');
+    await expect(modal.locator('.bulk-download-row').first().locator('a[href^="/a/entrepreneurs/"]')).toContainText(names[0]);
+    await expect(modal).toContainText(/0/);
+    await expect(modal).toContainText(/(сви.*недоста|all.*missing)/i);
+    const guidance = page.locator('a').filter({ hasText: /одлук|upload|отпрем/i }).last();
+    await expect(guidance).toBeVisible();
+    await expect(guidance).toHaveAttribute('href', '/a/#accountant-upload');
+    await expect(guidance).not.toHaveAttribute('href', /\/e\/slips\/upload/);
+  });
+
+  test('treats an HTML login response as an unavailable download', async ({ page }) => {
+    const names = await createAccountantListRows(page, 1);
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><html><body>Login</body></html>',
+      });
+    });
+
+    const row = accountantList(page).locator('tbody tr').first();
+    await expect(row).toBeVisible();
+    await row.locator('input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+
+    const modalRow = page.locator('#bulk-download-modal .bulk-download-row').first();
+    await expect(modalRow).toHaveAttribute('data-state', 'error');
+    await expect(modalRow.locator('[data-status-marker]')).toHaveText('✕');
+    await expect(modalRow.locator('[data-count]')).toHaveText('—');
+  });
+
+  test('redirects to login when grouped download authentication expires', async ({ page }) => {
+    const names = await createAccountantListRows(page, 1);
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().headers()['x-requested-with']).toBe('XMLHttpRequest');
+      await route.fulfill({
+        status: 401,
+        body: '',
+      });
+    });
+
+    await page.context().clearCookies();
+    const row = accountantList(page).locator('tbody tr').first();
+    await row.locator('input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+
+    await page.waitForURL('**/login');
+  });
+
+  test('keeps the modal close action reachable for a full page selection', async ({ page }) => {
+    const names = await createAccountantListRows(page, 10);
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      await fulfillGroupedDownload(route, 'missing');
+    });
+
+    await accountantList(page).locator('thead input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+
+    const modal = page.locator('#bulk-download-modal');
+    await expect(modal.locator('.bulk-download-row')).toHaveCount(names.length);
+    await expect(modal.locator('[data-bulk-summary]')).toContainText(/10.*(недостаје|missing)/i);
+    const close = modal.locator('[data-bulk-close]');
+    await close.scrollIntoViewIfNeeded();
+    await close.click();
+    await expect(modal).toBeHidden();
+  });
+
+  test('ignores stale generation results after starting a newer grouped run', async ({ page }) => {
+    const names = await createAccountantListRows(page, 2);
+    const requests: string[] = [];
+    const releases: Record<'current' | 'advance', Array<() => Promise<void>>> = {
+      current: [],
+      advance: [],
+    };
+    await page.route('**/a/entrepreneurs/*/slips/download?type=*', async route => {
+      expect(route.request().method()).toBe('POST');
+      const type = new URL(route.request().url()).searchParams.get('type');
+      expect(type === 'current' || type === 'advance').toBeTruthy();
+      requests.push(type!);
+      await new Promise<void>(resolve => releases[type as 'current' | 'advance'].push(async () => {
+        await fulfillGroupedDownload(route, 'success');
+        resolve();
+      }));
+    });
+
+    for (const row of accountantRowsForNames(page, names)) await row.locator('input[type="checkbox"]').check();
+    await currentDownloadAction(page).click();
+    await expect.poll(() => requests.length).toBe(2);
+    await page.locator('[data-bulk-close]').click();
+
+    await advanceDownloadAction(page).click();
+    await expect.poll(() => requests.length).toBe(4);
+    const modal = page.locator('#bulk-download-modal');
+    const modalRows = modal.locator('.bulk-download-row');
+    await expect(modalRows).toHaveCount(2);
+    for (const row of [modalRows.nth(0), modalRows.nth(1)]) {
+      await expect(row.locator('[data-status-marker]')).toHaveText('…');
+    }
+
+    await Promise.all(releases.current.map(release => release()));
+    await expect(modal.locator('[data-bulk-summary]')).toHaveText('');
+    for (const row of [modalRows.nth(0), modalRows.nth(1)]) {
+      await expect(row.locator('[data-status-marker]')).toHaveText('…');
+    }
+
+    await Promise.all(releases.advance.map(release => release()));
+    await expect(modal.locator('[data-bulk-summary]')).toContainText(/2.*(преузето|downloaded)/i);
+    await expect(modal.locator('[data-bulk-summary]')).toContainText(/0/);
+    for (const row of [modalRows.nth(0), modalRows.nth(1)]) {
+      await expect(row).toHaveAttribute('data-state', 'success');
+      await expect(row.locator('[data-status-marker]')).toHaveText('✓');
+      await expect(row.locator('[data-count]')).toHaveText(/1/);
+    }
+  });
+
+  test('clears visible-page selection after HTMX pagination replacement', async ({ page }) => {
+    const names = await createAccountantListRows(page, 21);
+    const list = accountantList(page);
+    await list.locator('tbody tr').first().locator('input[type="checkbox"]').check();
+    const next = list.locator('a[hx-get]').filter({ hasText: /след|next/i }).last();
+    await expect(next).toBeVisible();
+    await next.click();
+    await expect(list.locator('tbody tr input[type="checkbox"]:checked')).toHaveCount(0);
+    await expect(currentDownloadAction(page)).toBeDisabled();
+    await expect(advanceDownloadAction(page)).toBeDisabled();
+  });
+});
+
 test.describe('accountant managed-entrepreneur bulk slip ZIP download', () => {
   const entrepreneurEmail = `managed-bulk-slips-${Date.now()}@test.local`;
   const entrepreneurPassword = 'managed-bulk-slips-pass-123';

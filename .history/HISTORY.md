@@ -1,5 +1,8 @@
 # Task History
 
+- [2026-11-16 Constrained advance repair and async authentication boundaries](2026-11-16-migration-async-auth-boundaries.md) — Restricts the 2027 advance repair, separates async auth statuses from browser redirects, and removes the unreachable ambiguous-advance fallback
+- [2026-11-16 Contextual purpose-year parsing](2026-11-16-contextual-purpose-year-parsing.md) — Infers tax years only from an unambiguous `za/за 20xx.` purpose context
+- [2026-11-16 Grouped download response and modal usability fixes](2026-11-16-grouped-download-ux-fixes.md) — Rejects HTML login responses as downloads and keeps the grouped-download modal close action reachable
 - [2026-10-26 Access-request banner state](2026-10-26-access-request-banner-state.md) — Persists banner open state locally, keeps submitted requests compact after navigation/reload, and preserves the expanded correction flow
 - [2026-10-26 KPO original amount display](2026-10-26-kpo-original-amount-display.md) — Planned two-line web display of converted RSD and original foreign-currency amounts while keeping the official PDF RSD-only
 - [2026-10-25 Accountant access requests](2026-10-25-accountant-access-requests.md) — Gated voluntary email collection with persistent CSV storage, asynchronous Telegram retries, and a production `/data` volume
