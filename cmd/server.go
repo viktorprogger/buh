@@ -731,7 +731,7 @@ ON CONFLICT (id) DO NOTHING;
     '<p>You can now download payment slips at once for several entrepreneurs. Select the entrepreneurs in the list and choose “Download current” or “Download advances”.</p>',
     'Скачивание платёжных документов для нескольких предпринимателей',
     '<p>Теперь можно скачать платёжные документы сразу для нескольких предпринимателей. Выберите предпринимателей в списке и нажмите «Скачать текущие» или «Скачать авансовые».</p>',
-    '2026-11-14T00:00:00Z'
+    '2026-11-30T00:00:00Z'
 )
 ON CONFLICT (id) DO NOTHING;
 `,
@@ -778,7 +778,7 @@ INSERT INTO app_updates (
     '<p>We corrected an issue when importing decisions that contain payment slips for two tax years. Temporary advance slips for 2027 could be stored as 2026 slips, so current-year grouped advance downloads in 2027 could omit them. The importer now stores advances according to the year in the payment purpose, and historical records have been repaired. Regular 2026 slips are unchanged. The same behavior applies to accountant-managed entrepreneurs and standalone entrepreneur-user imports.</p>',
     'Исправление года авансовых платёжных документов',
     '<p>Мы исправили ошибку при импорте решений, содержащих платёжные документы за два налоговых года. Временные авансовые документы за 2027 год могли сохраняться как документы за 2026 год, поэтому группированная выгрузка авансов за текущий 2027 год могла их не показывать. Теперь импорт сохраняет авансы по году, указанному в назначении платежа, а исторические записи исправлены. Обычные документы за 2026 год не изменены. Одинаковое поведение действует для предпринимателей под управлением бухгалтера и для самостоятельного импорта предпринимателем-пользователем.</p>',
-    '2026-11-15T00:00:00Z'
+    '2026-11-30T00:00:00Z'
 )
 ON CONFLICT (id) DO NOTHING;
 `,

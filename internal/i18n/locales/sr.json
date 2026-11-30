@@ -153,7 +153,7 @@
   "entrepreneur_list.download_current": { "other": "Преузми текуће" },
   "entrepreneur_list.download_advance": { "other": "Преузми аконтације" },
   "entrepreneur_list.download_current_hint": { "other": "Уплатнице за текућу годину, без аконтација, за изабране предузетнике" },
-  "entrepreneur_list.download_advance_hint": { "other": "Аконтације за текућу годину за изабране предузетнике" },
+  "entrepreneur_list.download_advance_hint": { "other": "Аконтације за текућу годину за изабране предузетнике. Користите их ако Пореска управа још није издала решење за паушалног предузетника, а обавеза за плаћање је већ доспела." },
   "entrepreneur_list.download_title": { "other": "Преузимање уплатница" },
   "entrepreneur_list.missing_guidance": { "other": "Недостајућа решења: " },
   "entrepreneur_list.upload_guidance": { "other": "учитајте или увезите одлуке" },

@@ -8,6 +8,6 @@ INSERT INTO app_updates (
     '<p>You can now download payment slips at once for several entrepreneurs. Select the entrepreneurs in the list and choose “Download current” or “Download advances”.</p>',
     'Скачивание платёжных документов для нескольких предпринимателей',
     '<p>Теперь можно скачать платёжные документы сразу для нескольких предпринимателей. Выберите предпринимателей в списке и нажмите «Скачать текущие» или «Скачать авансовые».</p>',
-    '2026-11-14T00:00:00Z'
+    '2026-11-30T00:00:00Z'
 )
 ON CONFLICT (id) DO NOTHING;

@@ -153,7 +153,7 @@
   "entrepreneur_list.download_current": { "other": "Скачать текущие" },
   "entrepreneur_list.download_advance": { "other": "Скачать авансовые" },
   "entrepreneur_list.download_current_hint": { "other": "Платёжные документы за текущий год, кроме авансовых, для выбранных предпринимателей" },
-  "entrepreneur_list.download_advance_hint": { "other": "Авансовые платежи за текущий год для выбранных предпринимателей" },
+  "entrepreneur_list.download_advance_hint": { "other": "Авансовые платёжные документы за текущий год для выбранных предпринимателей. Используйте их, если налоговая ещё не выдала решение по предпринимателю на паушальном налогообложении за текущий год, а платёж уже нужно внести." },
   "entrepreneur_list.download_title": { "other": "Загрузка платёжных документов" },
   "entrepreneur_list.missing_guidance": { "other": "Для отсутствующих решений " },
   "entrepreneur_list.upload_guidance": { "other": "загрузите или импортируйте решения" },

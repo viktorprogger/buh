@@ -153,7 +153,7 @@
   "entrepreneur_list.download_current": { "other": "Download current" },
   "entrepreneur_list.download_advance": { "other": "Download advances" },
   "entrepreneur_list.download_current_hint": { "other": "Current-year, non-advance slips for the selected entrepreneurs" },
-  "entrepreneur_list.download_advance_hint": { "other": "Current-year advance slips for the selected entrepreneurs" },
+  "entrepreneur_list.download_advance_hint": { "other": "Current-year advance payment slips for the selected entrepreneurs. Use them if the Tax Administration has not yet issued the current-year decision for a flat-rate entrepreneur, but the payment is already due." },
   "entrepreneur_list.download_title": { "other": "Slip downloads" },
   "entrepreneur_list.missing_guidance": { "other": "For missing decisions, " },
   "entrepreneur_list.upload_guidance": { "other": "upload or import decisions" },
