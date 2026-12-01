@@ -123,6 +123,12 @@
   "entrepreneur_list.upload_submit": {
     "other": "Обради"
   },
+  "entrepreneur_list.upload_notice": {
+    "other": "Учитавање решења је сада на страници предузетника."
+  },
+  "entrepreneur_list.upload_link": {
+    "other": "Учитајте решења"
+  },
   "entrepreneur_list.col_name": {
     "other": "Назив / Предузетник"
   },
@@ -202,6 +208,9 @@
   },
   "entrepreneur_detail.back": {
     "other": "← Предузетници"
+  },
+  "entrepreneur_detail.upload_decisions": {
+    "other": "Учитајте нова решења"
   },
   "entrepreneur_detail.section_data": {
     "other": "Подаци предузетника"
@@ -495,7 +504,25 @@
     "other": "Обрисати уплатницу?"
   },
   "entrepreneur_new.title": {
-    "other": "Нови предузетник"
+    "other": "Креирајте или ажурирајте предузетника"
+  },
+  "entrepreneur_new.upload_title": {
+    "other": "Учитајте пореска решења за креирање или ажурирање предузетника"
+  },
+  "entrepreneur_new.upload_guidance": {
+    "other": "За једног паушалца преузмите 2 PDF фајла са пореског портала: RESPOR и RESDOP, па учитајте оба. Одједном можете учитати до 10 PDF фајлова — за највише 5 паушала."
+  },
+  "entrepreneur_new.upload_outcomes": {
+    "other": "Ово учитавање може да направи новог или ажурира постојећег предузетника. Ако нема одговарајућег предузетника, направиће се нови. Постојећи се препознаје по вашем налогу рачуновође и ПИБ-у, а не по матичном броју (МБ), па се дупликат не прави. Уплатнице се ажурирају или праве по постојећим правилима увозника."
+  },
+  "entrepreneur_new.upload_files": {
+    "other": "PDF фајлови решења"
+  },
+  "entrepreneur_new.upload_submit": {
+    "other": "Учитајте решења"
+  },
+  "entrepreneur_new.manual_title": {
+    "other": "Ручно направите предузетника"
   },
   "entrepreneur_new.error_required_fields": {
     "other": "Оба поља су обавезна."
@@ -507,7 +534,10 @@
     "other": "Матични број мора имати тачно 8 цифара."
   },
   "entrepreneur_new.subtitle": {
-    "other": "Ручно унесите предузетника"
+    "other": "Учитајте пореска решења или ручно унесите предузетника"
+  },
+  "entrepreneur_new.options": {
+    "other": "Изаберите једну од две могућности: учитајте пореска решења или ручно направите предузетника."
   },
   "entrepreneur_new.label_title": {
     "other": "Назив (кратко)"

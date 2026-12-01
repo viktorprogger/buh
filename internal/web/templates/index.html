@@ -19,18 +19,14 @@
 
 {{template "index-list" .}}
 
-<div class="bg-white border border-gray-200 rounded-lg p-6 shadow-xs">
-  <h2 class="text-lg font-semibold text-gray-900 mb-1">{{T "entrepreneur_list.upload_title"}}</h2>
-  <p class="text-sm text-gray-500 mb-4">{{T "entrepreneur_list.upload_desc"}}</p>
-  <form id="accountant-upload" method="POST" action="/a/process" enctype="multipart/form-data" class="flex gap-3 items-center flex-wrap">
-    <input type="file" id="pdfs" name="pdfs" accept=".pdf" multiple
-           class="text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border file:border-gray-300 file:text-sm file:bg-white file:text-gray-700 hover:file:bg-gray-50">
-    <button id="btn-process-upload" type="submit"
-            class="rounded bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover">
-      {{T "entrepreneur_list.upload_submit"}}
-    </button>
-  </form>
+{{if .ShowDecisionUploadLink}}
+<div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900">
+  {{T "entrepreneur_list.upload_notice"}}
+  <a href="/a/entrepreneurs/new#decision-upload" class="font-medium underline hover:no-underline">
+    {{T "entrepreneur_list.upload_link"}}
+  </a>
 </div>
+{{end}}
 <div id="bulk-download-modal" hidden role="dialog" aria-modal="true" aria-labelledby="bulk-download-title" class="fixed inset-0 z-50 overflow-y-auto bg-black/40 p-4">
   <div class="mx-auto mt-12 max-w-2xl rounded-lg bg-white p-6 shadow-lg">
     <h2 id="bulk-download-title" class="text-lg font-semibold">{{T "entrepreneur_list.download_title"}}</h2>
@@ -53,14 +49,14 @@
          data-summary-all-success="{{T "entrepreneur_list.summary_all_success"}}"
          data-summary-all-error="{{T "entrepreneur_list.summary_all_error"}}"
          data-summary-all-missing="{{T "entrepreneur_list.summary_all_missing"}}"></div>
-    <p data-bulk-guidance hidden class="mt-4 text-sm text-gray-600">{{T "entrepreneur_list.missing_guidance"}} <a href="/a/#accountant-upload" class="text-primary underline">{{T "entrepreneur_list.upload_guidance"}}</a> {{T "entrepreneur_list.retry_guidance"}}</p>
+    <p data-bulk-guidance hidden class="mt-4 text-sm text-gray-600">{{T "entrepreneur_list.missing_guidance"}} <a href="/a/entrepreneurs/new#decision-upload" class="text-primary underline">{{T "entrepreneur_list.upload_guidance"}}</a> {{T "entrepreneur_list.retry_guidance"}}</p>
     <button type="button" data-bulk-close class="mt-5 rounded border border-gray-300 px-3 py-2 text-sm">{{T "entrepreneur_list.close"}}</button>
   </div>
 </div>
 {{end}}
 
 {{define "index-list"}}
-<div id="index-list" class="mb-6" data-upload-anchor="#accountant-upload">
+<div id="index-list" class="mb-6" data-upload-anchor="#decision-upload">
 <div class="flex flex-wrap items-center justify-between gap-3 mb-3" data-bulk-controls>
   <span class="text-sm text-gray-600"><span data-selected-count>0</span> {{T "entrepreneur_list.selected"}}</span>
   <div class="flex gap-2">

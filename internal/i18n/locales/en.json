@@ -123,6 +123,12 @@
   "entrepreneur_list.upload_submit": {
     "other": "Process"
   },
+  "entrepreneur_list.upload_notice": {
+    "other": "Decision upload is now on the entrepreneur page."
+  },
+  "entrepreneur_list.upload_link": {
+    "other": "Upload decisions"
+  },
   "entrepreneur_list.col_name": {
     "other": "Name / Entrepreneur"
   },
@@ -202,6 +208,9 @@
   },
   "entrepreneur_detail.back": {
     "other": "← Entrepreneurs"
+  },
+  "entrepreneur_detail.upload_decisions": {
+    "other": "Upload new decisions"
   },
   "entrepreneur_detail.section_data": {
     "other": "Entrepreneur data"
@@ -495,7 +504,25 @@
     "other": "Delete this slip?"
   },
   "entrepreneur_new.title": {
-    "other": "New Entrepreneur"
+    "other": "Create or update an entrepreneur"
+  },
+  "entrepreneur_new.upload_title": {
+    "other": "Upload tax decisions to create or update an entrepreneur"
+  },
+  "entrepreneur_new.upload_guidance": {
+    "other": "For one flat-rate entrepreneur, download 2 PDF files from the tax portal: RESPOR and RESDOP, then upload both. You can upload up to 10 PDF files at once — enough for up to 5 flat-rate entrepreneurs."
+  },
+  "entrepreneur_new.upload_outcomes": {
+    "other": "This upload can create a new entrepreneur or update an existing one. If no matching entrepreneur is found, a new one is created. An existing match uses your accountant account and Tax ID (PIB), not the registration number (MB), so no duplicate is created. Payment slips are updated or created using the existing importer rules."
+  },
+  "entrepreneur_new.upload_files": {
+    "other": "Decision PDF files"
+  },
+  "entrepreneur_new.upload_submit": {
+    "other": "Upload decisions"
+  },
+  "entrepreneur_new.manual_title": {
+    "other": "Create entrepreneur manually"
   },
   "entrepreneur_new.error_required_fields": {
     "other": "Both fields are required."
@@ -507,7 +534,10 @@
     "other": "Registration number must be exactly 8 digits."
   },
   "entrepreneur_new.subtitle": {
-    "other": "Enter entrepreneur details manually"
+    "other": "Upload tax decisions or enter the entrepreneur details manually"
+  },
+  "entrepreneur_new.options": {
+    "other": "Choose one of two options: upload tax decisions or create the entrepreneur manually."
   },
   "entrepreneur_new.label_title": {
     "other": "Short name"

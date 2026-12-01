@@ -8,9 +8,9 @@ test.describe('upload решење', () => {
   });
 
   test('accountant can upload a решење PDF', async ({ page }) => {
-    await page.goto('/a/');
+    await page.goto('/a/entrepreneurs/new');
 
-    const fileInput = page.locator('input[name="pdfs"]');
+    const fileInput = page.locator('#decision-pdfs');
     await fileInput.setInputFiles(path.join(__dirname, 'fixtures', 'resenye.pdf'));
 
     await page.click('#btn-process-upload');

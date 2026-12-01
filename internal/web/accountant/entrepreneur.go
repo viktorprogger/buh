@@ -19,6 +19,7 @@ import (
 	"buh/internal/i18n"
 	"buh/internal/invoice"
 	"buh/internal/kpo"
+	"buh/internal/uploadqueue"
 	"buh/internal/validate"
 	"buh/internal/web/shared"
 )
@@ -58,6 +59,10 @@ func entrepreneurDisplayName(e entrepreneur.Entrepreneur) string {
 		return e.Title
 	}
 	return e.Name
+}
+
+func showDecisionUploadLink(now time.Time) bool {
+	return now.Before(time.Date(2027, time.February, 1, 0, 0, 0, 0, now.Location()))
 }
 
 func (h *Handler) handleAccountantIndex(w http.ResponseWriter, r *http.Request) {
@@ -142,8 +147,9 @@ func (h *Handler) handleAccountantIndex(w http.ResponseWriter, r *http.Request) 
 	rows = shared.PageSlice(rows, page)
 
 	data := map[string]any{
-		"Rows": rows,
-		"List": list,
+		"Rows":                   rows,
+		"List":                   list,
+		"ShowDecisionUploadLink": showDecisionUploadLink(now),
 	}
 	if r.Header.Get("HX-Request") == "true" {
 		shared.RenderNamedTemplate(w, r, h.tmpl.Index, "index-list", data)
@@ -502,7 +508,16 @@ func (h *Handler) handleBatchStatus(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusNotFound)
 		return
 	}
-	summary, err := h.uploadQueue.BatchSummary(r.Context(), batchID)
+	accountantID, ok := h.accountantFromSession(r)
+	if !ok {
+		h.renderError(w, r, http.StatusNotFound)
+		return
+	}
+	summary, err := h.uploadQueue.BatchSummary(r.Context(), batchID, accountantID)
+	if errors.Is(err, uploadqueue.ErrNotFound) {
+		h.renderError(w, r, http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		log.Printf("handleBatchStatus: %v", err)
 		h.renderError(w, r, http.StatusInternalServerError)

@@ -3,6 +3,7 @@ package uploadqueue
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -45,6 +46,9 @@ type BatchSummary struct {
 	Failed  []FailedFile
 	Done    []DoneFile
 }
+
+// ErrNotFound is returned when a batch does not exist or is owned by another accountant.
+var ErrNotFound = errors.New("upload queue: batch not found")
 
 type Repo struct {
 	db *sql.DB
@@ -143,8 +147,20 @@ func (r *Repo) ResetStale(ctx context.Context) error {
 	return err
 }
 
-func (r *Repo) BatchSummary(ctx context.Context, batchID uuid.UUID) (BatchSummary, error) {
+func (r *Repo) BatchSummary(ctx context.Context, batchID, accountantID uuid.UUID) (BatchSummary, error) {
 	sum := BatchSummary{BatchID: batchID}
+
+	// Check ownership before reading any batch contents. This keeps summary callers
+	// from accidentally exposing another accountant's upload.
+	var owner uuid.UUID
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT accountant_id FROM upload_batches WHERE id = $1 AND accountant_id = $2`,
+		batchID, accountantID,
+	).Scan(&owner); errors.Is(err, sql.ErrNoRows) {
+		return sum, ErrNotFound
+	} else if err != nil {
+		return sum, err
+	}
 
 	// Count pending+processing
 	err := r.db.QueryRowContext(ctx,

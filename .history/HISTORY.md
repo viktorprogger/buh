@@ -1,5 +1,6 @@
 # Task History
 
+- [2026-12-01 Accountant upload batch ownership](2026-12-01-accountant-upload-batch-ownership.md) — Repository-scoped batch summaries prevent cross-accountant status disclosure while preserving the existing 404 path
 - [2026-11-16 Constrained advance repair and async authentication boundaries](2026-11-16-migration-async-auth-boundaries.md) — Restricts the 2027 advance repair, separates async auth statuses from browser redirects, and removes the unreachable ambiguous-advance fallback
 - [2026-11-16 Contextual purpose-year parsing](2026-11-16-contextual-purpose-year-parsing.md) — Infers tax years only from an unambiguous `za/за 20xx.` purpose context
 - [2026-11-16 Grouped download response and modal usability fixes](2026-11-16-grouped-download-ux-fixes.md) — Rejects HTML login responses as downloads and keeps the grouped-download modal close action reachable

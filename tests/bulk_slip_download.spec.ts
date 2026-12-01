@@ -267,7 +267,7 @@ test.describe('accountant entrepreneurs-list grouped slip download UI', () => {
     await expect(modal).toContainText(/(сви.*недоста|all.*missing)/i);
     const guidance = page.locator('a').filter({ hasText: /одлук|upload|отпрем/i }).last();
     await expect(guidance).toBeVisible();
-    await expect(guidance).toHaveAttribute('href', '/a/#accountant-upload');
+    await expect(guidance).toHaveAttribute('href', '/a/entrepreneurs/new#decision-upload');
     await expect(guidance).not.toHaveAttribute('href', /\/e\/slips\/upload/);
   });
 
