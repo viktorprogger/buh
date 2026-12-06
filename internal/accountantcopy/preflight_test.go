@@ -3,11 +3,13 @@ package accountantcopy_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"buh/internal/accountantcopy"
@@ -45,6 +47,101 @@ func TestPreflightRejectsIdenticalAccountsWithoutDatabase(t *testing.T) {
 	})
 	if !errors.Is(err, accountantcopy.ErrIdenticalAccounts) {
 		t.Fatalf("Preflight error = %v, want errors.Is(..., ErrIdenticalAccounts)", err)
+	}
+}
+
+func TestPreflightHardLimitRejectsBeforeDatabase(t *testing.T) {
+	valid := strings.Fields(pibLines(accountantcopy.MaxPIBs + 1))
+	mixed := append([]string(nil), valid...)
+	mixed[1] = "not-a-pib"
+	mixed[2] = mixed[0]
+	for _, tt := range []struct {
+		name     string
+		pibs     []string
+		findings []error
+	}{
+		{name: "valid", pibs: valid},
+		{
+			name: "raw_count_exceeds_limit_after_filtering", pibs: mixed,
+			findings: []error{accountantcopy.ErrInvalidPIB, accountantcopy.ErrDuplicatePIB},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			probe := &preflightDatabaseProbe{err: errors.New("unexpected database access for over-limit request")}
+			db := sql.OpenDB(probe)
+			t.Cleanup(func() { _ = db.Close() })
+
+			plan, err := accountantcopy.NewService(db).Preflight(context.Background(), accountantcopy.Request{
+				From: "source@example.test", To: "target@example.test", PIBs: tt.pibs,
+			})
+			if err == nil {
+				t.Fatal("Preflight accepted a request exceeding the hard PIB limit")
+			}
+			for _, want := range append(tt.findings, accountantcopy.ErrTooManyPIBs) {
+				if !errors.Is(err, want) {
+					t.Errorf("error = %v, want preserved errors.Is(..., %v)", err, want)
+				}
+			}
+			if calls := probe.calls.Load(); calls != 0 {
+				t.Errorf("database connection attempts = %d, want zero for an over-limit request", calls)
+			}
+			if errors.Is(err, probe.err) {
+				t.Errorf("error = %v, want no misleading database failure after the hard bound", err)
+			}
+			if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+				t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
+			}
+			if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+				t.Errorf("plan = %#v, want no approved or partial plan", plan)
+			}
+		})
+	}
+}
+
+// A connection attempt is already forbidden database work. No connection is
+// provided, so this probe never contacts PostgreSQL or relies on a test URL.
+type preflightDatabaseProbe struct {
+	calls atomic.Int32
+	err   error
+}
+
+func (p *preflightDatabaseProbe) Connect(context.Context) (driver.Conn, error) {
+	p.calls.Add(1)
+	return nil, p.err
+}
+
+func (p *preflightDatabaseProbe) Driver() driver.Driver { return p }
+
+func (p *preflightDatabaseProbe) Open(string) (driver.Conn, error) {
+	return p.Connect(context.Background())
+}
+
+func TestPreflightAggregatesInvalidDirectPIBAndLaterBusinessFinding(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{targetConflict: true})
+	req := accountantcopy.Request{From: "source@example.test", To: "target@example.test", PIBs: []string{"bad", "100000008", "100000016"}}
+	plan, err := fixture.service.Preflight(context.Background(), req)
+	if !errors.Is(err, accountantcopy.ErrInvalidPIB) || !errors.Is(err, accountantcopy.ErrTargetPIBConflict) {
+		t.Fatalf("error = %v, want invalid PIB and target conflict", err)
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Fatalf("plan = %#v, want no approved or partial plan", plan)
+	}
+	if strings.Index(err.Error(), "bad") > strings.Index(err.Error(), "100000008") {
+		t.Fatalf("diagnostics are not in request order: %v", err)
+	}
+}
+
+func TestPreflightCollectsIndependentFindingsWithinAndAcrossPIBs(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{mergedBook: true, invalidHistoryActor: true, targetConflict: true})
+	req := accountantcopy.Request{From: "source@example.test", To: "target@example.test", PIBs: []string{"100000008", "100000016", "100000024"}}
+	plan, err := fixture.service.Preflight(context.Background(), req)
+	for _, want := range []error{accountantcopy.ErrTargetPIBConflict, accountantcopy.ErrUnsupportedSourceState, accountantcopy.ErrUnsupportedHistoryActor, accountantcopy.ErrSourcePIBNotFound} {
+		if !errors.Is(err, want) {
+			t.Errorf("error = %v, missing errors.Is(..., %v)", err, want)
+		}
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Fatalf("plan = %#v, want no approved or partial plan", plan)
 	}
 }
 
@@ -164,6 +261,179 @@ func TestPreflightRefusalsLeaveFixtureUnchanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPreflightBeginFailurePreservesInputFindingsAndMarksIncomplete(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	plan, err := fixture.service.Preflight(ctx, accountantcopy.Request{
+		From: "source@example.test", To: "target@example.test",
+		PIBs: []string{"not-a-pib", "100000008", "100000008"},
+	})
+	if err == nil {
+		t.Fatal("Preflight succeeded with canceled context and invalid input")
+	}
+	for _, want := range []error{accountantcopy.ErrInvalidPIB, accountantcopy.ErrDuplicatePIB, context.Canceled} {
+		if !errors.Is(err, want) {
+			t.Errorf("error = %v, want retained errors.Is(..., %v)", err, want)
+		}
+	}
+	if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+		t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Errorf("plan = %#v, want no approved or partial plan", plan)
+	}
+}
+
+func TestPreflightFatalSQLStopsBeforeLaterPIBsAndPreservesFindings(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{targetConflict: true, xorCorruption: true, mergedBook: true})
+	before := fixture.snapshot(t)
+	// Leave the earlier missing-source PIB independently checkable. On the next
+	// PIB, fail only after its target conflict, slip ownership and merged-book
+	// findings. Renaming keeps every fixture row available for the safety check.
+	if _, err := fixture.db.Exec(`ALTER TABLE kpo_entries RENAME TO unavailable_kpo_entries`); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := fixture.service.Preflight(context.Background(), accountantcopy.Request{
+		From: "source@example.test", To: "target@example.test",
+		PIBs: []string{"not-a-pib", "100000024", "100000008", "100000008", "100000016"},
+	})
+	if _, restoreErr := fixture.db.Exec(`ALTER TABLE unavailable_kpo_entries RENAME TO kpo_entries`); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if after := fixture.snapshot(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("failed preflight changed fixture rows: before=%v after=%v", before, after)
+	}
+	if err == nil {
+		t.Fatal("Preflight succeeded with an unavailable fixture table")
+	}
+	for _, want := range []error{
+		accountantcopy.ErrInvalidPIB, accountantcopy.ErrDuplicatePIB,
+		accountantcopy.ErrSourcePIBNotFound, accountantcopy.ErrTargetPIBConflict,
+		accountantcopy.ErrOwnershipCorruption, accountantcopy.ErrUnsupportedSourceState,
+	} {
+		if !errors.Is(err, want) {
+			t.Errorf("error = %v, want earlier errors.Is(..., %v) preserved", err, want)
+		}
+	}
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || pqErr.Code != "42P01" {
+		t.Fatalf("error = %v, want native undefined-table *pq.Error", err)
+	}
+	// Inspect every returned cause, not just the first errors.As match, so a
+	// joined secondary 25P02 cannot be hidden behind the original SQL failure.
+	if codes := preflightNativeSQLStates(err); !reflect.DeepEqual(codes, []pq.ErrorCode{"42P01"}) {
+		t.Errorf("SQLSTATEs = %v, want only the original 42P01 with no later-PIB/aborted-transaction failure; error = %v", codes, err)
+	}
+	if strings.Contains(err.Error(), "100000016") {
+		t.Errorf("error = %v, want no diagnostic for the PIB pending after fatal SQL", err)
+	}
+	previous := -1
+	for _, finding := range []string{
+		accountantcopy.ErrInvalidPIB.Error(), accountantcopy.ErrDuplicatePIB.Error(),
+		accountantcopy.ErrSourcePIBNotFound.Error(), accountantcopy.ErrTargetPIBConflict.Error(),
+		accountantcopy.ErrOwnershipCorruption.Error(), accountantcopy.ErrUnsupportedSourceState.Error(), pqErr.Error(),
+	} {
+		index := strings.Index(err.Error(), finding)
+		if index <= previous {
+			t.Errorf("finding %q missing or out of input/check order in error: %v", finding, err)
+		}
+		previous = index
+	}
+	if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+		t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Errorf("plan = %#v, want no approved or partial plan", plan)
+	}
+}
+
+func TestPreflightFatalAccountLookupDoesNotQueryAbortedTransaction(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{})
+	before := fixture.snapshot(t)
+	if _, err := fixture.db.Exec(`ALTER TABLE accountants RENAME TO unavailable_accountants`); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := fixture.service.Preflight(context.Background(), accountantcopy.Request{
+		From: "source@example.test", To: "target@example.test",
+		PIBs: []string{"not-a-pib", "100000008", "100000008"},
+	})
+	if _, restoreErr := fixture.db.Exec(`ALTER TABLE unavailable_accountants RENAME TO accountants`); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if after := fixture.snapshot(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("failed preflight changed fixture rows: before=%v after=%v", before, after)
+	}
+	for _, want := range []error{accountantcopy.ErrInvalidPIB, accountantcopy.ErrDuplicatePIB} {
+		if !errors.Is(err, want) {
+			t.Errorf("error = %v, want earlier errors.Is(..., %v) preserved", err, want)
+		}
+	}
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || pqErr.Code != "42P01" {
+		t.Fatalf("error = %v, want native account lookup *pq.Error", err)
+	}
+	if codes := preflightNativeSQLStates(err); !reflect.DeepEqual(codes, []pq.ErrorCode{"42P01"}) {
+		t.Errorf("SQLSTATEs = %v, want only the original 42P01 without querying the aborted transaction; error = %v", codes, err)
+	}
+	if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+		t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Errorf("plan = %#v, want no approved or partial plan", plan)
+	}
+}
+
+func TestPreflightReportsBothMissingAccountsWhenLookupsSucceed(t *testing.T) {
+	fixture := newPreflightFixture(t, fixtureOptions{})
+	before := fixture.snapshot(t)
+	plan, err := fixture.service.Preflight(context.Background(), accountantcopy.Request{
+		From: "missing-source@example.test", To: "missing-target@example.test", PIBs: []string{"100000008"},
+	})
+	if !errors.Is(err, accountantcopy.ErrAccountantNotFound) {
+		t.Fatalf("error = %v, want missing-account finding", err)
+	}
+	for _, finding := range []string{"source account", "missing-source@example.test", "target account", "missing-target@example.test"} {
+		if !strings.Contains(err.Error(), finding) {
+			t.Errorf("error = %v, missing independently reportable account finding %q", err, finding)
+		}
+	}
+	if codes := preflightNativeSQLStates(err); len(codes) != 0 {
+		t.Errorf("SQLSTATEs = %v, want successful SQL lookups with business findings only", codes)
+	}
+	if errors.Is(err, accountantcopy.ErrSourcePIBNotFound) || errors.Is(err, accountantcopy.ErrTargetPIBConflict) {
+		t.Errorf("error = %v, want no dependent PIB findings without accountant identities", err)
+	}
+	if !reflect.DeepEqual(plan, accountantcopy.Plan{}) {
+		t.Errorf("plan = %#v, want no approved or partial plan", plan)
+	}
+	if after := fixture.snapshot(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("missing-account refusal changed fixture rows: before=%v after=%v", before, after)
+	}
+}
+
+func preflightNativeSQLStates(err error) []pq.ErrorCode {
+	var codes []pq.ErrorCode
+	var visit func(error)
+	visit = func(cause error) {
+		switch cause := cause.(type) {
+		case *pq.Error:
+			codes = append(codes, cause.Code)
+		case interface{ Unwrap() []error }:
+			for _, child := range cause.Unwrap() {
+				visit(child)
+			}
+		case interface{ Unwrap() error }:
+			visit(cause.Unwrap())
+		}
+	}
+	visit(err)
+	return codes
 }
 
 func TestPreflightPreservesUnderlyingBusinessQueryFailure(t *testing.T) {

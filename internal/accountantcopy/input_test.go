@@ -33,6 +33,34 @@ func pibLines(n int) string {
 	return b.String()
 }
 
+func TestParsePIBsAggregatesRecoverableFindingsAndRetainsCandidates(t *testing.T) {
+	input := "100000008\nnot-a-pib\n100000016\n100000008\n"
+	got, err := accountantcopy.ParsePIBs(strings.NewReader(input))
+	if !errors.Is(err, accountantcopy.ErrInvalidPIB) || !errors.Is(err, accountantcopy.ErrDuplicatePIB) {
+		t.Fatalf("error = %v, want invalid and duplicate findings", err)
+	}
+	if !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "line 4") {
+		t.Fatalf("error = %v, want line contexts", err)
+	}
+	if want := []string{"100000008", "100000016"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("PIBs = %#v, want %#v", got, want)
+	}
+}
+
+func TestLoadRequestReturnsCandidatesWithRecoverableFindings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pibs.txt")
+	if err := os.WriteFile(path, []byte("bad\n"+validPIB(1)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := accountantcopy.LoadRequest("from@example.test", "to@example.test", path, true)
+	if !errors.Is(err, accountantcopy.ErrInvalidPIB) {
+		t.Fatalf("error = %v, want invalid PIB", err)
+	}
+	if !reflect.DeepEqual(got.PIBs, []string{validPIB(1)}) || !got.DryRun {
+		t.Fatalf("request = %#v, want retained candidate and dry-run", got)
+	}
+}
+
 func TestParsePIBsTrimsIgnoresCommentsAndPreservesOrder(t *testing.T) {
 	input := "\n  # ignored\n\t100000008  \n\n 100000016\n   # also ignored\n100000024\t\n"
 
@@ -124,10 +152,55 @@ func TestParsePIBsRejectsMoreThanMaxPIBs(t *testing.T) {
 	}
 }
 
+func TestParsePIBsHardLimitRetainsOnlyFirstMaxPIBs(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		findings []error
+	}{
+		{name: "valid", input: pibLines(accountantcopy.MaxPIBs + 1)},
+		{
+			name:     "earlier_invalid_and_duplicate",
+			input:    "not-a-pib\n" + validPIB(0) + "\n" + pibLines(accountantcopy.MaxPIBs+1),
+			findings: []error{accountantcopy.ErrInvalidPIB, accountantcopy.ErrDuplicatePIB},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := accountantcopy.ParsePIBs(strings.NewReader(tt.input))
+			if err == nil {
+				t.Fatal("ParsePIBs accepted more than the hard PIB limit")
+			}
+			for _, want := range append(tt.findings, accountantcopy.ErrTooManyPIBs) {
+				if !errors.Is(err, want) {
+					t.Errorf("error = %v, want preserved errors.Is(..., %v)", err, want)
+				}
+			}
+			if len(got) != accountantcopy.MaxPIBs {
+				t.Errorf("retained %d PIBs, want exactly the first %d without the over-limit candidate", len(got), accountantcopy.MaxPIBs)
+			}
+			for i := 0; i < len(got) && i < accountantcopy.MaxPIBs; i++ {
+				if want := validPIB(i); got[i] != want {
+					t.Errorf("retained PIB %d = %q, want %q in input order", i+1, got[i], want)
+				}
+			}
+			if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+				t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
+			}
+		})
+	}
+}
+
 func TestLoadRequestMissingFileReturnsNotExist(t *testing.T) {
-	_, err := accountantcopy.LoadRequest("from", "to", filepath.Join(t.TempDir(), "missing.txt"), false)
+	got, err := accountantcopy.LoadRequest("from", "to", filepath.Join(t.TempDir(), "missing.txt"), true)
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("error = %v, want errors.Is(..., os.ErrNotExist)", err)
+	}
+	if !reflect.DeepEqual(got, accountantcopy.Request{}) {
+		t.Errorf("request = %#v, want zero request without candidates after file-open failure", got)
+	}
+	if message := strings.ToLower(err.Error()); !strings.Contains(message, "stopped") && !strings.Contains(message, "incomplete") {
+		t.Errorf("error = %v, want explicit stopped/incomplete diagnostic", err)
 	}
 }
 

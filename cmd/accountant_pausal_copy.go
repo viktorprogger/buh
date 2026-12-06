@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	_ "github.com/lib/pq"
@@ -64,15 +65,15 @@ func runAccountantPausalCopy(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("read --dry-run: %w", err)
 	}
 
-	req, err := accountantcopy.LoadRequest(from, to, pibsFile, dryRun)
-	if err != nil {
-		return fmt.Errorf("load copy request: %w", err)
+	req, inputErr := accountantcopy.LoadRequest(from, to, pibsFile, dryRun)
+	if inputErr != nil && !recoverableAccountantCopyInput(inputErr, req) {
+		return fmt.Errorf("load copy request: %w", inputErr)
 	}
 
 	cfg := config.Load()
 	db, err := openAccountantCopyDB("postgres", cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("open db: %w", err)
+		return accountantCopyStartupFailure(inputErr, "open db", err)
 	}
 	defer db.Close()
 	ctx := cmd.Context()
@@ -80,13 +81,13 @@ func runAccountantPausalCopy(cmd *cobra.Command, _ []string) error {
 		ctx = context.Background()
 	}
 	if err := db.PingContext(ctx); err != nil {
-		return fmt.Errorf("ping db: %w", err)
+		return accountantCopyStartupFailure(inputErr, "ping db", err)
 	}
 
 	service := newAccountantCopyService(db)
-	plan, err := service.Preflight(ctx, req)
-	if err != nil {
-		return fmt.Errorf("preflight copy: %w", err)
+	plan, preflightErr := service.Preflight(ctx, req)
+	if inputErr != nil || preflightErr != nil {
+		return fmt.Errorf("copy diagnostics: %w", errors.Join(inputErr, preflightErr))
 	}
 	if _, err := fmt.Fprint(cmd.OutOrStdout(), accountantcopy.FormatPlan(plan)); err != nil {
 		return fmt.Errorf("write copy plan: %w", err)
@@ -153,6 +154,37 @@ func rollbackAccountantCopyReport(report accountantcopy.Report, plan accountantc
 	report.Committed = false
 	report.RolledBack = true
 	return report
+}
+
+func accountantCopyStartupFailure(inputErr error, operation string, cause error) error {
+	startupErr := fmt.Errorf("validation stopped; incomplete: %s: %w", operation, cause)
+	if inputErr == nil {
+		return startupErr
+	}
+	return errors.Join(inputErr, startupErr)
+}
+
+func recoverableAccountantCopyInput(err error, req accountantcopy.Request) bool {
+	if err == nil || len(req.PIBs) == 0 {
+		return false
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		causes := wrapped.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !recoverableAccountantCopyInput(cause, req) {
+				return false
+			}
+		}
+		return true
+	case interface{ Unwrap() error }:
+		return recoverableAccountantCopyInput(wrapped.Unwrap(), req)
+	default:
+		return err == accountantcopy.ErrInvalidPIB || err == accountantcopy.ErrDuplicatePIB
+	}
 }
 
 func writeAccountantCopyReport(cmd *cobra.Command, report accountantcopy.Report) error {

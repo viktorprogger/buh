@@ -11,6 +11,25 @@ import (
 	"github.com/google/uuid"
 )
 
+// preflightStoppedError distinguishes terminal failures from recoverable business
+// findings, including when both are joined for the same PIB.
+type preflightStoppedError struct {
+	cause error
+}
+
+func (e *preflightStoppedError) Error() string {
+	return "validation stopped/incomplete: " + e.cause.Error()
+}
+
+func (e *preflightStoppedError) Unwrap() error { return e.cause }
+
+func stopPreflight(err error) error { return &preflightStoppedError{cause: err} }
+
+func preflightStopped(err error) bool {
+	var stopped *preflightStoppedError
+	return errors.As(err, &stopped)
+}
+
 // Preflight deliberately uses only read-only SQL. It does not use the normal
 // repositories: their upsert methods are intentionally permissive for this
 // operation.
@@ -18,55 +37,89 @@ func (s *Service) Preflight(ctx context.Context, req Request) (Plan, error) {
 	if len(req.PIBs) == 0 {
 		return Plan{}, ErrEmptyInput
 	}
-	seen := make(map[string]struct{}, len(req.PIBs))
-	for _, pib := range req.PIBs {
+	var findings []error
+	pibs := req.PIBs
+	if len(pibs) > MaxPIBs {
+		pibs = pibs[:MaxPIBs]
+	}
+	seen := make(map[string]struct{}, len(pibs))
+	validPIBs := make([]string, 0, len(pibs))
+	for i, pib := range pibs {
 		if !validate.PIB(pib) {
-			return Plan{}, fmt.Errorf("%w: %q", ErrInvalidPIB, pib)
+			findings = append(findings, fmt.Errorf("request PIB %d (%q): %w", i+1, pib, ErrInvalidPIB))
+			continue
 		}
 		if _, ok := seen[pib]; ok {
-			return Plan{}, fmt.Errorf("%w: %q", ErrDuplicatePIB, pib)
+			findings = append(findings, fmt.Errorf("request PIB %d (%q): %w", i+1, pib, ErrDuplicatePIB))
+			continue
 		}
 		seen[pib] = struct{}{}
+		validPIBs = append(validPIBs, pib)
 	}
 	if len(req.PIBs) > MaxPIBs {
-		return Plan{}, fmt.Errorf("%w: limit is %d", ErrTooManyPIBs, MaxPIBs)
+		findings = append(findings, fmt.Errorf("%w: limit is %d; validation stopped/incomplete", ErrTooManyPIBs, MaxPIBs))
+		return Plan{}, errors.Join(findings...)
+	}
+	if len(validPIBs) == 0 {
+		if len(findings) == 0 {
+			findings = append(findings, ErrEmptyInput)
+		}
+		return Plan{}, errors.Join(findings...)
 	}
 	if req.From == "" || req.To == "" {
-		return Plan{}, ErrInvalidRequest
+		findings = append(findings, ErrInvalidRequest)
+		return Plan{}, errors.Join(findings...)
 	}
 	if req.From == req.To {
-		return Plan{}, ErrIdenticalAccounts
+		findings = append(findings, ErrIdenticalAccounts)
+		return Plan{}, errors.Join(findings...)
 	}
 	if s == nil || s.db == nil {
-		return Plan{}, fmt.Errorf("%w: database is nil", ErrInvalidRequest)
+		findings = append(findings, stopPreflight(fmt.Errorf("%w: database is nil", ErrInvalidRequest)))
+		return Plan{}, errors.Join(findings...)
 	}
 
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return Plan{}, fmt.Errorf("begin read-only snapshot: %w", err)
+		findings = append(findings, stopPreflight(fmt.Errorf("begin read-only snapshot: %w", err)))
+		return Plan{}, errors.Join(findings...)
 	}
 	defer tx.Rollback()
 
-	fromID, err := accountantID(ctx, tx, req.From)
-	if err != nil {
-		return Plan{}, err
+	fromID, fromErr := accountantID(ctx, tx, req.From)
+	if fromErr != nil {
+		findings = append(findings, fmt.Errorf("source account: %w", fromErr))
+		if preflightStopped(fromErr) {
+			return Plan{}, errors.Join(findings...)
+		}
 	}
-	toID, err := accountantID(ctx, tx, req.To)
-	if err != nil {
-		return Plan{}, err
+	toID, toErr := accountantID(ctx, tx, req.To)
+	if toErr != nil {
+		findings = append(findings, fmt.Errorf("target account: %w", toErr))
+	}
+	if fromErr != nil || toErr != nil {
+		return Plan{}, errors.Join(findings...)
 	}
 	if fromID == toID {
-		return Plan{}, ErrIdenticalAccounts
+		findings = append(findings, ErrIdenticalAccounts)
+		return Plan{}, errors.Join(findings...)
 	}
 
 	plan := Plan{From: req.From, To: req.To, PairingCleared: true}
-	for _, pib := range req.PIBs {
-		item, err := planPIB(ctx, tx, fromID, toID, pib)
-		if err != nil {
-			return Plan{}, err
+	for _, pib := range validPIBs {
+		item, itemErr := planPIB(ctx, tx, fromID, toID, pib)
+		if itemErr != nil {
+			findings = append(findings, itemErr)
+			if preflightStopped(itemErr) {
+				return Plan{}, errors.Join(findings...)
+			}
+			continue
 		}
 		plan.Items = append(plan.Items, item)
 		addCounts(&plan.Counts, item.Counts)
+	}
+	if len(findings) != 0 {
+		return Plan{}, errors.Join(findings...)
 	}
 	return plan, nil
 }
@@ -78,93 +131,112 @@ func accountantID(ctx context.Context, tx *sql.Tx, email string) (uuid.UUID, err
 		return uuid.Nil, fmt.Errorf("%w: %s", ErrAccountantNotFound, email)
 	}
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("accountant lookup: %w", err)
+		return uuid.Nil, stopPreflight(fmt.Errorf("accountant lookup: %w", err))
 	}
 	return id, nil
 }
 
 func planPIB(ctx context.Context, tx *sql.Tx, from, to uuid.UUID, pib string) (PlanItem, error) {
 	var item PlanItem
+	var findings []error
 	var profile uuid.UUID
 	var name string
 	var n int
 	rows, err := tx.QueryContext(ctx, `SELECT id, name FROM managed_entrepreneurs WHERE accountant_id=$1 AND pib=$2 ORDER BY id`, from, pib)
 	if err != nil {
-		return item, fmt.Errorf("source profile lookup: %w", err)
+		return item, stopPreflight(fmt.Errorf("source profile lookup: %w", err))
 	}
 	for rows.Next() {
 		n++
 		if err := rows.Scan(&profile, &name); err != nil {
 			rows.Close()
-			return item, fmt.Errorf("source profile scan: %w", err)
+			return item, stopPreflight(fmt.Errorf("source profile scan: %w", err))
 		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return item, fmt.Errorf("source profile rows: %w", err)
+		return item, stopPreflight(fmt.Errorf("source profile rows: %w", err))
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		return item, stopPreflight(fmt.Errorf("close source profile rows: %w", err))
+	}
 	if n != 1 {
-		return item, fmt.Errorf("%w: PIB %s", ErrSourcePIBNotFound, pib)
+		findings = append(findings, fmt.Errorf("PIB %s: %w", pib, ErrSourcePIBNotFound))
 	}
 	var targetCount int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM managed_entrepreneurs WHERE accountant_id=$1 AND pib=$2`, to, pib).Scan(&targetCount); err != nil {
-		return item, fmt.Errorf("target lookup: %w", err)
+		return item, errors.Join(append(findings, stopPreflight(fmt.Errorf("target lookup: %w", err)))...)
 	}
 	if targetCount != 0 {
-		return item, fmt.Errorf("%w: PIB %s", ErrTargetPIBConflict, pib)
+		findings = append(findings, fmt.Errorf("PIB %s: %w", pib, ErrTargetPIBConflict))
+	}
+	if n != 1 {
+		return item, errors.Join(findings...)
 	}
 
 	item.PIB, item.SourceName, item.PairingCleared = pib, name, true
 	item.Counts.Profiles = 1
 	p, err := readProfile(ctx, tx, from, pib, sourceNoLock)
 	if err != nil {
-		return PlanItem{}, err
+		if !errors.Is(err, ErrSourcePIBNotFound) {
+			err = stopPreflight(err)
+		}
+		return item, errors.Join(append(findings, err)...)
 	}
 	if err := validateChildren(ctx, tx, profile, from, p.user, p.paired, &item.Counts); err != nil {
-		return PlanItem{}, err
+		findings = append(findings, err)
+	}
+	if len(findings) != 0 {
+		return item, errors.Join(findings...)
 	}
 	slips, books, entries, histories, merges, err := readGraph(ctx, tx, p.id, from, p.user, p.paired, sourceNoLock)
 	if err != nil {
-		return PlanItem{}, err
+		if !errors.Is(err, ErrOwnershipCorruption) && !errors.Is(err, ErrUnsupportedSourceState) && !errors.Is(err, ErrUnsupportedHistoryActor) {
+			err = stopPreflight(err)
+		}
+		return item, errors.Join(append(findings, err)...)
 	}
 	item.SourceFingerprint, err = fingerprintSource(p, slips, books, entries, histories, merges)
 	if err != nil {
-		return PlanItem{}, fmt.Errorf("source fingerprint: %w", err)
+		return PlanItem{}, stopPreflight(fmt.Errorf("source fingerprint: %w", err))
 	}
 	return item, nil
 }
 
 func validateChildren(ctx context.Context, tx *sql.Tx, profile, accountant uuid.UUID, entrepreneurUser sql.NullString, pairedAt sql.NullTime, c *Counts) error {
+	var findings []error
+	var slipIDs []uuid.UUID
 	slips := make(map[uuid.UUID]struct{})
 	rows, err := tx.QueryContext(ctx, `SELECT id, managed_entrepreneur_id, entrepreneur_user_id FROM slip_records WHERE managed_entrepreneur_id=$1 ORDER BY id`, profile)
 	if err != nil {
-		return fmt.Errorf("managed slips: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("managed slips: %w", err)))...)
 	}
 	for rows.Next() {
 		var id uuid.UUID
 		var managed, user sql.NullString
 		if err := rows.Scan(&id, &managed, &user); err != nil {
 			rows.Close()
-			return fmt.Errorf("slip scan: %w", err)
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("slip scan: %w", err)))...)
 		}
 		if !managed.Valid || user.Valid {
-			rows.Close()
-			return ErrOwnershipCorruption
+			findings = append(findings, fmt.Errorf("slip %s: %w", id, ErrOwnershipCorruption))
 		}
 		slips[id] = struct{}{}
+		slipIDs = append(slipIDs, id)
 		c.Slips++
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return fmt.Errorf("slip rows: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("slip rows: %w", err)))...)
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("close slip rows: %w", err)))...)
+	}
 
 	books := make(map[uuid.UUID]struct{})
 	rows, err = tx.QueryContext(ctx, `SELECT id, managed_entrepreneur_id, entrepreneur_user_id, merged_at FROM kpo_books WHERE managed_entrepreneur_id=$1 ORDER BY year, id`, profile)
 	if err != nil {
-		return fmt.Errorf("managed books: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("managed books: %w", err)))...)
 	}
 	for rows.Next() {
 		var id uuid.UUID
@@ -172,80 +244,86 @@ func validateChildren(ctx context.Context, tx *sql.Tx, profile, accountant uuid.
 		var merged sql.NullTime
 		if err := rows.Scan(&id, &managed, &user, &merged); err != nil {
 			rows.Close()
-			return fmt.Errorf("book scan: %w", err)
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("book scan: %w", err)))...)
 		}
 		if !managed.Valid || user.Valid {
-			rows.Close()
-			return ErrOwnershipCorruption
+			findings = append(findings, fmt.Errorf("book %s: %w", id, ErrOwnershipCorruption))
 		}
 		if merged.Valid {
-			rows.Close()
-			return ErrUnsupportedSourceState
+			findings = append(findings, fmt.Errorf("book %s: %w", id, ErrUnsupportedSourceState))
 		}
 		books[id] = struct{}{}
 		c.Books++
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return fmt.Errorf("book rows: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("book rows: %w", err)))...)
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("close book rows: %w", err)))...)
+	}
 
 	rows, err = tx.QueryContext(ctx, `SELECT ke.kpo_book_id, ke.rate_status FROM kpo_entries ke JOIN kpo_books kb ON kb.id=ke.kpo_book_id WHERE kb.managed_entrepreneur_id=$1 ORDER BY ke.kpo_book_id, ke.position, ke.id`, profile)
 	if err != nil {
-		return fmt.Errorf("entries: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("entries: %w", err)))...)
 	}
 	for rows.Next() {
 		var book uuid.UUID
 		var status string
 		if err := rows.Scan(&book, &status); err != nil {
 			rows.Close()
-			return fmt.Errorf("entry scan: %w", err)
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("entry scan: %w", err)))...)
 		}
 		if _, ok := books[book]; !ok || status != "applied" && status != "pending" {
-			rows.Close()
 			if ok {
-				return ErrUnsupportedSourceState
+				findings = append(findings, fmt.Errorf("entry book %s: %w", book, ErrUnsupportedSourceState))
+			} else {
+				findings = append(findings, fmt.Errorf("entry book %s: %w", book, ErrOwnershipCorruption))
 			}
-			return ErrOwnershipCorruption
 		}
 		c.Entries++
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return fmt.Errorf("entry rows: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("entry rows: %w", err)))...)
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("close entry rows: %w", err)))...)
+	}
 
-	for slip := range slips {
+	for _, slip := range slipIDs {
 		rows, err = tx.QueryContext(ctx, `SELECT actor_type, actor_id FROM slip_history WHERE slip_id=$1 ORDER BY changed_at, id`, slip)
 		if err != nil {
-			return fmt.Errorf("slip history: %w", err)
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("slip history: %w", err)))...)
 		}
 		for rows.Next() {
 			var typ string
 			var actor uuid.UUID
 			if err := rows.Scan(&typ, &actor); err != nil {
 				rows.Close()
-				return fmt.Errorf("history scan: %w", err)
+				return errors.Join(append(findings, stopPreflight(fmt.Errorf("history scan: %w", err)))...)
 			}
 			if err := validateHistoryActor(typ, actor, accountant, entrepreneurUser, pairedAt); err != nil {
-				rows.Close()
-				return err
+				findings = append(findings, fmt.Errorf("slip %s history: %w", slip, err))
 			}
 			c.History++
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
-			return fmt.Errorf("history rows: %w", err)
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("history rows: %w", err)))...)
 		}
-		rows.Close()
+		if err := rows.Close(); err != nil {
+			return errors.Join(append(findings, stopPreflight(fmt.Errorf("close history rows: %w", err)))...)
+		}
 	}
 	var merges int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM slip_merges WHERE managed_entrepreneur_id=$1`, profile).Scan(&merges); err != nil {
-		return fmt.Errorf("merge markers: %w", err)
+		return errors.Join(append(findings, stopPreflight(fmt.Errorf("merge markers: %w", err)))...)
 	}
 	c.OmittedMerges = merges
+	if len(findings) != 0 {
+		return errors.Join(findings...)
+	}
 	return nil
 }
 

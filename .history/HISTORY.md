@@ -1,5 +1,7 @@
 # Task History
 
+- [2026-12-06 Complete bounded accountant-copy diagnostics](2026-12-06-accountant-copy-diagnostics.md) — Aggregates recoverable input and per-PIB errors while preserving fatal-error stops, hard limits, and fail-closed atomic copying
+
 - [2026-12-04 Accountant copy migration boundary](2026-12-04-accountant-copy-schema-boundary.md) — Separates migrations from copy business code and removes runtime schema inspection while retaining no-DDL and business/transaction safeguards
 - [2026-12-03 Accountant paušal graph-copy CLI](2026-12-03-accountant-pausal-copy.md) — Added a fail-closed operator copy command with preflight planning, transactional graph copying, ownership safeguards, and schema/version gates
 - [2026-11-30 Personal accountant account outreach](2026-11-30-personal-account-outreach.md) — Sent two Serbian-Latin outreach emails to identify shared-account users, offer personal accounts, copy confirmed paušal data without deleting the shared data, and collect optional feedback
