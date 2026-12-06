@@ -289,6 +289,7 @@ func openAccountantCopyPingDB(t *testing.T, pingErr error) *sql.DB {
 
 func runAccountantPausalCopyWithInjectedDB(t *testing.T, input string, dry bool, open func(string, string) (*sql.DB, error)) (string, error, *commandCopyService) {
 	t.Helper()
+	t.Setenv("BUH_DATABASE_URL", "postgres://injected.test/accountant-copy")
 	file := t.TempDir() + "/pibs"
 	if err := os.WriteFile(file, []byte(input), 0600); err != nil {
 		t.Fatal(err)
