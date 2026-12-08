@@ -137,6 +137,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /profile", h.handleProfileUpdate)
 	mux.HandleFunc("POST /unpair", h.handleUnpair)
 	mux.HandleFunc("POST /notices/dismiss", h.handleDismissNotice)
+	mux.HandleFunc("GET /personal", h.handlePersonal)
+	mux.HandleFunc("POST /personal", h.handlePersonal)
 	return h.noticeMiddleware(mux)
 }
 

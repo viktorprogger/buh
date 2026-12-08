@@ -18,6 +18,21 @@
   "nav.logout": {
     "other": "Выйти"
   },
+  "nav.menu": { "other": "Меню" },
+  "nav.personal": { "other": "Личные настройки" },
+  "sidebar.personal": { "other": "Личные настройки" },
+  "personal.title": { "other": "Смена пароля" },
+  "personal.description": { "other": "Измените пароль для входа." },
+  "personal.current_password": { "other": "Текущий пароль" },
+  "personal.new_password": { "other": "Новый пароль" },
+  "personal.confirm_password": { "other": "Подтвердите новый пароль" },
+  "personal.submit": { "other": "Сменить пароль" },
+  "personal.success": { "other": "Пароль успешно изменён." },
+  "personal.error_required": { "other": "Заполните все поля пароля." },
+  "personal.error_short": { "other": "Новый пароль должен содержать не менее 8 символов." },
+  "personal.error_mismatch": { "other": "Новые пароли не совпадают." },
+  "personal.error_current": { "other": "Неверный текущий пароль." },
+  "personal.error_server": { "other": "Не удалось сменить пароль. Повторите попытку." },
   "nav.updates": {
     "other": "Обновления"
   },

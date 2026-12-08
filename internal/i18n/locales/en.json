@@ -18,6 +18,21 @@
   "nav.logout": {
     "other": "Log out"
   },
+  "nav.menu": { "other": "Menu" },
+  "nav.personal": { "other": "Personal settings" },
+  "sidebar.personal": { "other": "Personal settings" },
+  "personal.title": { "other": "Change password" },
+  "personal.description": { "other": "Update the password used to sign in." },
+  "personal.current_password": { "other": "Current password" },
+  "personal.new_password": { "other": "New password" },
+  "personal.confirm_password": { "other": "Confirm new password" },
+  "personal.submit": { "other": "Change password" },
+  "personal.success": { "other": "Your password was changed successfully." },
+  "personal.error_required": { "other": "All password fields are required." },
+  "personal.error_short": { "other": "The new password must be at least 8 characters." },
+  "personal.error_mismatch": { "other": "The new passwords do not match." },
+  "personal.error_current": { "other": "The current password is incorrect." },
+  "personal.error_server": { "other": "The password could not be changed. Please try again." },
   "nav.updates": {
     "other": "Updates"
   },

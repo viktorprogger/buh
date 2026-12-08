@@ -18,6 +18,21 @@
   "nav.logout": {
     "other": "Одјава"
   },
+  "nav.menu": { "other": "Мени" },
+  "nav.personal": { "other": "Лична подешавања" },
+  "sidebar.personal": { "other": "Лична подешавања" },
+  "personal.title": { "other": "Промена лозинке" },
+  "personal.description": { "other": "Промените лозинку за пријављивање." },
+  "personal.current_password": { "other": "Тренутна лозинка" },
+  "personal.new_password": { "other": "Нова лозинка" },
+  "personal.confirm_password": { "other": "Потврдите нову лозинку" },
+  "personal.submit": { "other": "Промени лозинку" },
+  "personal.success": { "other": "Лозинка је успешно промењена." },
+  "personal.error_required": { "other": "Сва поља за лозинку су обавезна." },
+  "personal.error_short": { "other": "Нова лозинка мора имати најмање 8 знакова." },
+  "personal.error_mismatch": { "other": "Нове лозинке се не поклапају." },
+  "personal.error_current": { "other": "Тренутна лозинка није исправна." },
+  "personal.error_server": { "other": "Лозинка није промењена. Покушајте поново." },
   "nav.updates": {
     "other": "Ажурирања"
   },
