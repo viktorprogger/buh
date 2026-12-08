@@ -15,9 +15,27 @@
 <header class="bg-slate-800 text-white shadow">
   <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
     <a href="/" class="font-semibold text-white hover:text-slate-200">{{T "app.title"}}</a>
-    <nav class="flex gap-4 items-center">
+    <details class="relative lg:hidden">
+      <summary class="cursor-pointer list-none rounded px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-white/50">{{T "nav.menu"}}</summary>
+      <nav class="absolute right-0 z-40 mt-2 min-w-56 rounded-md bg-slate-800 p-3 shadow-lg">
+        <a href="/" class="block px-2 py-2 text-sm text-slate-300 hover:text-white">{{T "nav.entrepreneurs"}}</a>
+        {{with updates}}<a href="/updates" class="block px-2 py-2 text-sm text-slate-300 hover:text-white">{{T "nav.updates"}}</a>{{end}}
+        <a href="/a/personal" class="block px-2 py-2 text-sm text-slate-300 hover:text-white">{{T "nav.personal"}}</a>
+        <div class="my-2 border-t border-slate-700 pt-2">
+          <form method="POST" action="/language" class="flex gap-1 items-center">
+            <span class="text-slate-400 text-xs mr-1">{{T "lang.switch_label"}}:</span>
+            <button type="submit" name="lang" value="sr" class="text-xs px-1.5 py-0.5 rounded">SR</button>
+            <button type="submit" name="lang" value="en" class="text-xs px-1.5 py-0.5 rounded">EN</button>
+            <button type="submit" name="lang" value="ru" class="text-xs px-1.5 py-0.5 rounded">RU</button>
+          </form>
+        </div>
+        <a href="/logout" class="block px-2 py-2 text-sm text-slate-300 hover:text-white">{{T "nav.logout"}}</a>
+      </nav>
+    </details>
+    <nav class="hidden lg:flex gap-4 items-center">
       <a href="/" class="text-slate-300 hover:text-white text-sm">{{T "nav.entrepreneurs"}}</a>
       {{with updates}}<a href="/updates" class="text-slate-300 hover:text-white text-sm">{{T "nav.updates"}}{{if .UnreadCount}} <span class="bg-red-500 text-white rounded-full px-1.5 text-xs">{{.UnreadCount}}</span>{{end}}</a>{{end}}
+      <a href="/a/personal" class="text-slate-300 hover:text-white text-sm">{{T "nav.personal"}}</a>
       <form method="POST" action="/language" class="flex gap-1 items-center">
         <span class="text-slate-400 text-xs mr-1">{{T "lang.switch_label"}}:</span>
         <button type="submit" name="lang" value="sr" class="text-xs px-1.5 py-0.5 rounded {{if eq (lang) "sr"}}bg-slate-500 text-white{{else}}text-slate-400 hover:text-white{{end}}">SR</button>

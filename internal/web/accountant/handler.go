@@ -136,6 +136,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("/", h.handleAccountantIndex)
 	mux.HandleFunc("POST /notices/dismiss", h.handleDismissNotice)
 	mux.HandleFunc("POST /access-request", h.handleAccessRequest)
+	mux.HandleFunc("GET /personal", h.handlePersonal)
+	mux.HandleFunc("POST /personal", h.handlePersonal)
 	return h.noticeMiddleware(mux)
 }
 

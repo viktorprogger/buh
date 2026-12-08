@@ -41,6 +41,8 @@ type Templates struct {
 	EntrepreneurBankAccounts *template.Template
 	EntrepreneurInvoices     *template.Template
 	EntrepreneurProfile      *template.Template
+	AccountantPersonal       *template.Template
+	EntrepreneurPersonal     *template.Template
 	EntrepreneurSlips        *template.Template
 	EntrepreneurSlip         *template.Template
 	EntrepreneurSlipNew      *template.Template
@@ -145,6 +147,8 @@ func ParseTemplates(tfs fs.FS) Templates {
 		EntrepreneurBankAccounts: mustEntrepreneurPageTmpl(tfs, "entrepreneur_bank_accounts.html"),
 		EntrepreneurInvoices:     mustEntrepreneurPageTmpl(tfs, "entrepreneur_invoices.html"),
 		EntrepreneurProfile:      mustEntrepreneurPageTmpl(tfs, "entrepreneur_profile.html"),
+		AccountantPersonal:       mustPageTmpl(tfs, "personal_settings_accountant.html", nil),
+		EntrepreneurPersonal:     mustEntrepreneurPageTmpl(tfs, "personal_settings_entrepreneur.html"),
 		EntrepreneurSlips:        mustEntrepreneurPageTmpl(tfs, "entrepreneur_slips.html"),
 		EntrepreneurSlip:         mustEntrepreneurPageTmpl(tfs, "entrepreneur_slip.html", "templates/slip_styles.html"),
 		EntrepreneurSlipNew:      mustEntrepreneurPageTmpl(tfs, "entrepreneur_slip_new.html", "templates/slip_styles.html"),

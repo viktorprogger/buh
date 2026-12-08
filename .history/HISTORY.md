@@ -1,5 +1,6 @@
 # Task History
 
+- [2026-12-07 Password change and role-owned personal navigation](2026-12-07-password-change.md) — Added role-owned password settings, shared validation, localized navigation, and browser acceptance coverage
 - [2026-12-06 Complete bounded accountant-copy diagnostics](2026-12-06-accountant-copy-diagnostics.md) — Aggregates recoverable input and per-PIB errors while preserving fatal-error stops, hard limits, and fail-closed atomic copying
 
 - [2026-12-04 Accountant copy migration boundary](2026-12-04-accountant-copy-schema-boundary.md) — Separates migrations from copy business code and removes runtime schema inspection while retaining no-DDL and business/transaction safeguards
